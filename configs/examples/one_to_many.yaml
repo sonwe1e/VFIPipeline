@@ -1,0 +1,43 @@
+runtime:
+  device: auto
+  amp_dtype: bf16
+  ddp: false
+
+data:
+  # Use manifests generated with four-frame clips, for example clip_offsets: [0, 1, 2, 3].
+  train_sources: []
+  val_sources: []
+  sample_with_replacement: true
+  samples_per_epoch: 1024
+  train_loader:
+    batch_size_per_device: 2
+    num_workers: 4
+    prefetch_factor: 2
+    persistent_workers: true
+    pin_memory: true
+
+model:
+  target: vfipipeline.models.dummy:OneToManyDummyVFIModel
+  output_adapter: vfipipeline.models.adapters:StrictDictOutputAdapter
+  forward_mode: batch
+
+losses:
+  - name: frame1_recon
+    type: charbonnier
+    pred: outputs.scale1.img1_pred
+    target: batch.targets.frames.f1
+    weight: 1.0
+  - name: frame2_recon
+    type: charbonnier
+    pred: outputs.scale1.img2_pred
+    target: batch.targets.frames.f2
+    weight: 1.0
+
+trainer:
+  max_steps: 500000
+  gradient_accumulation_steps: 1
+  val_interval: 5000
+  test_interval: 20000
+
+logging:
+  run_name: one_to_many_example

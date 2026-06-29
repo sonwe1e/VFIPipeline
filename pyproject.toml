@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vfipipeline"
+version = "0.1.0"
+description = "Config-driven video frame interpolation training framework"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.1",
+    "torchvision>=0.16",
+    "timm>=1.0",
+    "Pillow>=10",
+    "PyYAML>=6",
+    "rich>=13",
+    "omegaconf>=2.3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "numpy>=1.24"]
+
+[tool.setuptools.packages.find]
+include = ["vfipipeline*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

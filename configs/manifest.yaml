@@ -1,0 +1,26 @@
+output: manifests/train_game_a_base.json
+overlap_policy: warn
+# Relative offsets inside each generated clip. Use [0, 1, 2] for normal
+# triplets, [0, 1, 2, 3] for endpoint-to-two-frame supervision, and
+# [0, 1, 2, 3, 4] for five-frame sliding-window contracts.
+clip_offsets: [0, 1, 2]
+report:
+  output: manifests/train_game_a_base.report.json
+  filtered_ratio_warn: 0.25
+  max_examples: 20
+parser:
+  # Default behavior is already "trailing numeric field".
+  # Use regex/frame_group/video_group here as the global default. A source can
+  # also define its own parser override when games/scenes use different names.
+  regex:
+  frame_group: frame
+  video_group: video
+sources:
+  - name: game_a_base
+    glob: data/A/base*
+    # Optional source-level override. If regex has no video group, set
+    # video_group: null to use the directory name as the local video id.
+    # parser:
+    #   regex: '(?P<video>.+)_frame(?P<frame>\d+)'
+    #   frame_group: frame
+    #   video_group: video

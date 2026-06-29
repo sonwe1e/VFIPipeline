@@ -1,0 +1,140 @@
+runtime:
+  device: cpu
+  amp_dtype: fp32
+  seed: 11
+  ddp: false
+  find_unused_parameters: true
+  static_graph: false
+
+data:
+  train_sources:
+    - name: tiny_train
+      manifest: samples/tiny_vfi/manifests/tiny_vfi.json
+      weight: 1.0
+  val_sources:
+    - name: tiny_val
+      manifest: samples/tiny_vfi/manifests/tiny_vfi.json
+      weight: 1.0
+  test_sources:
+    - name: tiny_test
+      manifest: samples/tiny_vfi/manifests/tiny_vfi.json
+      weight: 1.0
+  split_overlap_policy: error
+  sample_error_policy: error
+  sample_with_replacement: true
+  max_train_load_error_sample_ratio:
+  max_eval_load_error_sample_ratio:
+  samples_per_epoch: 4
+  train_loader:
+    batch_size_per_device: 2
+    num_workers: 0
+    prefetch_factor: 2
+    persistent_workers: false
+    pin_memory: false
+  val_loader:
+    batch_size_per_device: 1
+    num_workers: 0
+    prefetch_factor: 2
+    persistent_workers: false
+    pin_memory: false
+  augmentation:
+    enabled: true
+    resize: [64, 64]
+    crop_size: [48, 48]
+    crop_mode: random
+    horizontal_flip_prob: 0.0
+    temporal_reverse_prob: 0.0
+    color_mode: consistent
+    color_jitter_strength: 0.02
+    affine:
+      enabled: false
+    overlay:
+      enabled: false
+    focus_crop:
+      enabled: false
+  val_augmentation:
+    enabled: true
+    resize: [64, 64]
+    crop_size: [48, 48]
+    crop_mode: center
+    horizontal_flip_prob: 0.0
+    temporal_reverse_prob: 0.0
+    color_mode: none
+    affine:
+      enabled: false
+    overlay:
+      enabled: false
+    focus_crop:
+      enabled: false
+
+model:
+  target: vfipipeline.models.dummy:DummyVFIModel
+  args:
+    hidden: 8
+  output_adapter: vfipipeline.models.adapters:StrictDictOutputAdapter
+  forward_mode: selectors
+  forward_inputs:
+    - batch.inputs.img0
+    - batch.inputs.img1
+  forward_kwargs: {}
+
+losses:
+  - name: recon
+    type: charbonnier
+    pred: outputs.scale1.imgt_pred
+    target: batch.targets.middle
+    weight: 1.0
+    interval: 1
+    ohem:
+      ratio: 0.5
+  - name: flow_smooth
+    type: smoothness
+    pred: outputs.scale1.flowt_0
+    weight: 0.001
+    interval: 2
+
+eval_metrics: []
+
+optimizer:
+  type: adamw
+  lr: 0.0001
+  weight_decay: 0.0
+
+scheduler:
+  type: none
+  warmup_steps: 0
+  args: {}
+
+trainer:
+  max_steps: 3
+  gradient_accumulation_steps: 1
+  gradient_clip:
+    type: norm
+    value: 1.0
+  detect_anomaly: false
+  skip_non_finite: true
+  log_interval: 1
+  val_interval: 2
+  test_interval: 0
+  test_at_end: true
+  checkpoint_interval: 100
+  freeze_strategy: auto
+  freeze_schedules: []
+  ema:
+    enabled: true
+    decay: 0.99
+    use_for_eval: false
+
+logging:
+  run_root: runs
+  run_name: tiny_sample
+  async_visual_queue: 2
+  visual_interval: 1
+  curve_interval: 0
+  fixed_val_sample_ids: []
+  flow_visual_max_magnitude:
+
+checkpoint:
+  keep_last: 2
+  monitor: val/psnr_frame
+  mode: max

@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VFIPipeline 快速上手与修改指南</title>
+  <style>
+    :root {
+      --bg: #f4f6fa;
+      --panel: #ffffff;
+      --ink: #172033;
+      --muted: #596579;
+      --line: #d9e0ea;
+      --line-strong: #c5cfdd;
+      --accent: #1d6fd8;
+      --accent-soft: #eaf3ff;
+      --green: #14633c;
+      --green-soft: #e9f7ef;
+      --amber: #7a5200;
+      --amber-soft: #fff4d7;
+      --red: #8a1f25;
+      --red-soft: #ffebed;
+      --code-bg: #111827;
+      --code-ink: #edf2fb;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 15px/1.62 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+
+    header {
+      background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+      border-bottom: 1px solid var(--line);
+      padding: 34px max(20px, calc((100vw - 1180px) / 2)) 28px;
+    }
+
+    header h1 {
+      margin: 0 0 10px;
+      font-size: 34px;
+      line-height: 1.18;
+      letter-spacing: 0;
+    }
+
+    header p {
+      max-width: 940px;
+      margin: 0;
+      color: var(--muted);
+      font-size: 16px;
+    }
+
+    main {
+      width: min(1180px, calc(100vw - 28px));
+      margin: 22px auto 60px;
+      display: grid;
+      grid-template-columns: 260px 1fr;
+      gap: 22px;
+      align-items: start;
+    }
+
+    nav {
+      position: sticky;
+      top: 14px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 16px;
+      max-height: calc(100vh - 28px);
+      overflow: auto;
+    }
+
+    nav strong {
+      display: block;
+      margin-bottom: 8px;
+      font-size: 14px;
+    }
+
+    nav a {
+      display: block;
+      padding: 5px 0;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+    }
+
+    nav a:hover { color: var(--accent); }
+
+    article { min-width: 0; }
+
+    section {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 22px;
+      margin-bottom: 16px;
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 24px;
+      line-height: 1.25;
+      letter-spacing: 0;
+    }
+
+    h3 {
+      margin: 22px 0 8px;
+      font-size: 18px;
+      line-height: 1.3;
+      letter-spacing: 0;
+    }
+
+    p { margin: 9px 0; }
+    ul, ol { margin: 10px 0 10px 22px; padding: 0; }
+    li { margin: 5px 0; }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+      font-size: 0.94em;
+    }
+
+    :not(pre) > code {
+      background: #eef2f7;
+      border: 1px solid #dce4f0;
+      border-radius: 5px;
+      padding: 1px 5px;
+      color: #17223a;
+    }
+
+    pre {
+      margin: 12px 0;
+      background: var(--code-bg);
+      color: var(--code-ink);
+      padding: 14px 16px;
+      border-radius: 8px;
+      overflow: auto;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0;
+      font-size: 14px;
+    }
+
+    th, td {
+      border: 1px solid var(--line);
+      padding: 9px 10px;
+      vertical-align: top;
+      text-align: left;
+    }
+
+    th {
+      background: #f0f4f9;
+      font-weight: 650;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin: 12px 0;
+    }
+
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 13px;
+      background: #fbfcfe;
+    }
+
+    .card strong { display: block; margin-bottom: 4px; }
+    .card p { margin: 0; color: var(--muted); }
+
+    .note {
+      border: 1px solid var(--line);
+      background: #f8fafc;
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin: 12px 0;
+    }
+
+    .ok { border-color: #b8dfc8; background: var(--green-soft); color: var(--green); }
+    .warn { border-color: #f0cf7a; background: var(--amber-soft); color: var(--amber); }
+    .danger { border-color: #efb3b9; background: var(--red-soft); color: var(--red); }
+
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 12px;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    .preview {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin: 12px 0;
+    }
+
+    figure {
+      margin: 0;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px;
+      background: #fbfcfe;
+    }
+
+    figure img {
+      display: block;
+      width: 100%;
+      image-rendering: pixelated;
+      border-radius: 6px;
+      border: 1px solid #e2e8f0;
+      background: #fff;
+    }
+
+    figcaption {
+      margin-top: 6px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+      margin: 14px 0;
+    }
+
+    .flow div {
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      padding: 10px;
+      background: #fbfcfe;
+      text-align: center;
+      font-size: 13px;
+      min-height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    @media (max-width: 920px) {
+      main { grid-template-columns: 1fr; }
+      nav { position: static; max-height: none; }
+      .grid, .preview, .flow { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>VFIPipeline 快速上手与修改指南</h1>
+    <p>VFIPipeline 是一个 PyTorch 原生的视频插帧训练框架。它用 manifest 管理数据，用语义 selector 连接 batch、模型输出和 loss，用 preflight 在真正训练前发现配置问题，并把训练、验证、周期测试、checkpoint、日志和可视化放在同一套可恢复流程里。</p>
+  </header>
+
+  <main>
+    <nav>
+      <strong>目录</strong>
+      <a href="#quickstart">最快跑通</a>
+      <a href="#sample-data">本地样例图片</a>
+      <a href="#workflow">整体流程</a>
+      <a href="#your-data">接入自己的数据</a>
+      <a href="#train-config">训练配置怎么改</a>
+      <a href="#model">接入模型</a>
+      <a href="#loss">Loss 与 ConvNeXt 感知损失</a>
+      <a href="#test-eval">训练中测试集评估</a>
+      <a href="#outputs">输出目录</a>
+      <a href="#modify">开发修改入口</a>
+      <a href="#distributed">多卡 CUDA 与 Ascend NPU</a>
+      <a href="#validation">验证命令</a>
+      <a href="#troubleshooting">常见问题</a>
+    </nav>
+
+    <article>
+      <section id="quickstart">
+        <h2>最快跑通</h2>
+        <p><span class="pill">第一步</span>如果只是确认环境和训练主链路可用，先跑 synthetic smoke，不需要任何图片文件。</p>
+        <pre><code>python -m vfipipeline.train --config configs/smoke.yaml</code></pre>
+        <p>如果本机有 CUDA，也建议补跑单卡 GPU smoke。下面三条分别覆盖 FP32、FP16 和 BF16 路径：</p>
+        <pre><code>python -m vfipipeline.train --config configs/smoke.yaml runtime.device=cuda runtime.amp_dtype=fp32 logging.run_name=smoke_cuda
+python -m vfipipeline.train --config configs/smoke.yaml runtime.device=cuda runtime.amp_dtype=fp16 logging.run_name=smoke_cuda_fp16 trainer.max_steps=2
+python -m vfipipeline.train --config configs/smoke.yaml runtime.device=cuda runtime.amp_dtype=bf16 logging.run_name=smoke_cuda_bf16 trainer.max_steps=2</code></pre>
+
+        <p><span class="pill">第二步</span>如果想验证真实 PNG 读取、manifest、dataset、validation、test、visuals 和 checkpoint，用仓库自带的小图片样例。</p>
+        <pre><code>python tools/generate_tiny_sample.py
+python -m vfipipeline.build_manifest --config configs/sample_manifest.yaml
+python -m vfipipeline.train --config configs/sample_train.yaml</code></pre>
+        <p>同一 tiny sample 也可以用单卡 CUDA 跑一遍：</p>
+        <pre><code>python -m vfipipeline.train --config configs/sample_train.yaml runtime.device=cuda runtime.amp_dtype=fp32 logging.run_name=tiny_sample_cuda</code></pre>
+
+        <p>训练结束后，打开最新的 <code>runs/*_tiny_sample/</code> 目录。你应该能看到 <code>metrics.jsonl</code>、<code>metrics.csv</code>、<code>visuals/</code>、<code>checkpoints/final.ckpt</code> 和 <code>artifacts/</code>。</p>
+
+        <h3>单独执行测试集评估</h3>
+        <p>训练完成后，可以拿最终 checkpoint 单独跑 test split。PowerShell 示例：</p>
+        <pre><code>$run = Get-ChildItem runs -Directory -Filter "*_tiny_sample" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+python -m vfipipeline.evaluate --config configs/sample_train.yaml --checkpoint "$($run.FullName)\checkpoints\final.ckpt" --split test</code></pre>
+
+        <div class="note ok">建议新机器上先跑上面三条 tiny sample 命令。它们覆盖真实图片路径、manifest、preflight、短训、验证、测试、可视化和 checkpoint，比纯 synthetic smoke 更接近实际使用。</div>
+      </section>
+
+      <section id="sample-data">
+        <h2>本地样例图片</h2>
+        <p>仓库已经包含一个极小的本地图片数据集，位于 <code>samples/tiny_vfi/</code>。它只用于验证流程，不代表真实训练质量。</p>
+        <div class="preview">
+          <figure>
+            <img src="samples/tiny_vfi/train/GameTinyTrain/scene_a/tiny_00000.png" alt="tiny train frame 0">
+            <figcaption>train / frame 0</figcaption>
+          </figure>
+          <figure>
+            <img src="samples/tiny_vfi/train/GameTinyTrain/scene_a/tiny_00002.png" alt="tiny train frame 2">
+            <figcaption>train / frame 2</figcaption>
+          </figure>
+          <figure>
+            <img src="samples/tiny_vfi/test/GameTinyTest/scene_a/tiny_00004.png" alt="tiny test frame 4">
+            <figcaption>test / frame 4</figcaption>
+          </figure>
+        </div>
+        <table>
+          <tr><th>路径</th><th>作用</th></tr>
+          <tr><td><code>tools/generate_tiny_sample.py</code></td><td>重新生成 64x64 train/val/test PNG 小样例。</td></tr>
+          <tr><td><code>configs/sample_manifest.yaml</code></td><td>扫描样例图片并生成 <code>samples/tiny_vfi/manifests/tiny_vfi.json</code>。</td></tr>
+          <tr><td><code>configs/sample_train.yaml</code></td><td>使用样例图片做短训、validation 和 test-at-end。</td></tr>
+          <tr><td><code>samples/tiny_vfi/manifests/tiny_vfi.report.json</code></td><td>manifest 诊断报告，记录每个 source 的有效 clip、坏图、解析失败、过滤原因等。</td></tr>
+        </table>
+      </section>
+
+      <section id="workflow">
+        <h2>整体流程</h2>
+        <div class="flow">
+          <div>1. 准备帧目录</div>
+          <div>2. 生成 manifest</div>
+          <div>3. 修改 YAML</div>
+          <div>4. preflight 后训练</div>
+          <div>5. 验证 / 测试 / 恢复</div>
+        </div>
+        <ol>
+          <li>每个视频或场景目录中放连续帧，文件名末尾最好带数字帧号，例如 <code>clip_00000.png</code>。</li>
+          <li>先用 <code>vfipipeline.build_manifest</code> 生成 manifest。训练启动时不重新 glob 大数据集。</li>
+          <li>在训练配置中指定 train/val/test source、模型、loss、增强、优化器、checkpoint 和日志。</li>
+          <li>训练会先执行 preflight：读取一个 batch、执行 forward、规范化输出、检查 selector、shape、dtype、batch 维度、尺度语义，并计算全部 loss 但不更新参数。</li>
+          <li>训练中按配置写 JSONL/CSV metrics、异步可视化、checkpoint、run artifacts，并可按间隔进入 test set 统计指标。</li>
+        </ol>
+        <div class="note">核心原则：数据先 manifest；模型输出用语义 selector；训练前必须 preflight；日志和可视化不能阻塞训练；checkpoint 要能完整恢复。</div>
+      </section>
+
+      <section id="your-data">
+        <h2>接入自己的数据</h2>
+        <p>推荐把 glob 写到“视频目录”层级，而不是写到单张图片层级。例如：</p>
+        <pre><code>data/
+  GameA/
+    baseline1/
+      clipA_00000.png
+      clipA_00001.png
+      clipA_00002.png
+    hard1/
+      clipB_00000.png
+      clipB_00001.png
+      clipB_00002.png</code></pre>
+        <p>manifest 配置示例：</p>
+        <pre><code>output: manifests/game_a_train.json
+clip_offsets: [0, 1, 2]
+sources:
+  - name: game_a_base
+    glob: data/GameA/base*
+  - name: game_a_hard
+    glob: data/GameA/hard*</code></pre>
+        <p>默认文件名 parser 会读取文件名末尾的数字字段。若不同游戏或工具导出的命名不一致，可以设置全局 parser，也可以在单个 source 内覆盖 parser。</p>
+        <pre><code>parser:
+  regex: "^(?P&lt;video&gt;clip_[A-Z]+)_(?P&lt;frame&gt;[0-9]+)\\.png$"
+  frame_group: frame
+  video_group: video
+
+sources:
+  - name: custom_game
+    glob: data/CustomGame/*
+    parser:
+      regex: "^(?P&lt;video&gt;shot[0-9]+)-(?P&lt;frame&gt;[0-9]+)\\.png$"
+      frame_group: frame
+      video_group: video</code></pre>
+        <p>manifest builder 会记录 glob 命中目录数、每目录图片数、解析失败、重复帧号、缺失帧号、坏图、分辨率变化、有效 clip、过滤原因和 source glob 重叠。大数据集出问题时，先看 manifest report，不要直接进训练碰运气。</p>
+      </section>
+
+      <section id="train-config">
+        <h2>训练配置怎么改</h2>
+        <p>生产训练一般从 <code>configs/train_vfi.yaml</code> 复制一份开始改；本地流程验证用 <code>configs/sample_train.yaml</code>。</p>
+        <table>
+          <tr><th>想改什么</th><th>配置位置</th><th>注意点</th></tr>
+          <tr><td>设备与混合精度</td><td><code>runtime.device</code>、<code>runtime.amp_dtype</code></td><td><code>device</code> 支持 <code>auto</code>、<code>cpu</code>、<code>cuda</code>、<code>npu</code>、<code>ascend</code>；AMP 支持 <code>fp32</code>、<code>fp16</code>、<code>bf16</code>。</td></tr>
+          <tr><td>训练/验证/测试数据</td><td><code>data.train_sources</code>、<code>val_sources</code>、<code>test_sources</code></td><td>source 的 <code>name</code> 必须存在于 manifest；train/val/test 默认做视频级重叠检查。</td></tr>
+          <tr><td>采样比例</td><td><code>data.train_sources[*].weight</code></td><td>权重语义是目标采样占比。v1 训练采样默认有放回，适合按游戏或场景调比例。</td></tr>
+          <tr><td>周期测试</td><td><code>trainer.test_interval</code>、<code>trainer.test_at_end</code></td><td><code>test_interval</code> 大于 0 时，训练中每到指定 dataloader step 跑 test set；<code>test_at_end</code> 控制结束时是否测试。</td></tr>
+          <tr><td>梯度累积</td><td><code>trainer.gradient_accumulation_steps</code></td><td>validation/checkpoint/test interval 必须和累积边界对齐，避免半个累积周期写 checkpoint。</td></tr>
+          <tr><td>可视化</td><td><code>logging.visual_interval</code>、<code>async_visual_queue</code></td><td>rank0 异步保存图像；队列满会跳过而不是阻塞训练。</td></tr>
+          <tr><td>checkpoint</td><td><code>checkpoint.keep_last</code>、<code>checkpoint.monitor</code></td><td>支持 <code>last.ckpt</code>、<code>best.ckpt</code>、<code>final.ckpt</code>、完整恢复和 weights-only。</td></tr>
+        </table>
+
+        <h3>命令行临时覆盖配置</h3>
+        <p>不想改 YAML 时，可以追加 <code>key=value</code> 覆盖。字典用点路径，列表用数字下标。</p>
+        <pre><code>python -m vfipipeline.train --config configs/sample_train.yaml trainer.max_steps=10 losses.0.weight=0.25 model.args.hidden=12</code></pre>
+        <p>错误路径会在创建 run 目录前失败，例如 <code>trainer.max_steps.foo=1</code> 会被当作配置错误，而不是等训练中报 Python traceback。</p>
+      </section>
+
+      <section id="model">
+        <h2>接入模型</h2>
+        <p>生产模型建议返回语义清晰的嵌套字典，而不是 list 或 tuple。推荐输出形态：</p>
+        <pre><code>{
+  "scale1": {
+    "imgt_pred": tensor,
+    "flowt_0": tensor,
+    "flowt_1": tensor
+  },
+  "scale4": {
+    "imgt_pred": tensor
+  }
+}</code></pre>
+        <p>配置中通过 selector 连接模型输入和输出：</p>
+        <pre><code>model:
+  target: your_package.your_model:YourVFIModel
+  output_adapter: vfipipeline.models.adapters:StrictDictOutputAdapter
+  forward_mode: selectors
+  forward_inputs:
+    - batch.inputs.img0
+    - batch.inputs.img1
+
+losses:
+  - name: recon
+    type: charbonnier
+    pred: outputs.scale1.imgt_pred
+    target: batch.targets.middle</code></pre>
+        <p>如果真实模型需要完整 batch，例如多帧协同训练，可以用 <code>forward_mode: batch</code>，模型直接接收 collate 后的 batch 字典。多帧目标优先使用 <code>batch.targets.frames.f1</code> 这样的语义路径，不要在配置里写列表下标。</p>
+        <div class="note warn">原型可以用 <code>DefaultOutputAdapter</code> 接 tensor/tuple/custom object，但生产训练建议切到 <code>StrictDictOutputAdapter</code>，避免模型输出顺序变化后配置仍然“看起来能跑”。</div>
+      </section>
+
+      <section id="loss">
+        <h2>Loss 与 ConvNeXt 感知损失</h2>
+        <p>已有 loss 包括 Charbonnier、L1、MSE、SSIM、edge/Sobel、smoothness、flow EPE、ConvNeXt/ConvNeXtV2 perceptual loss 和 pixel-level OHEM。interval loss 在非监督 step 使用 zero-anchor 保持 DDP 安全。</p>
+        <h3>基础重建和 OHEM</h3>
+        <pre><code>losses:
+  - name: scale1_recon
+    type: charbonnier
+    pred: outputs.scale1.imgt_pred
+    target: batch.targets.middle
+    weight: 1.0
+    interval: 1
+    ohem:
+      ratio: 0.25</code></pre>
+
+        <h3>区域 mask 上的 OHEM</h3>
+        <p>小文字、小武器、路灯和人物局部容易被背景平均掉时，可以用 typed mask 和 region weight 加强监督。</p>
+        <pre><code>losses:
+  - name: overlay_region
+    type: charbonnier
+    pred: outputs.scale1.imgt_pred
+    target: batch.targets.middle
+    mask: batch.masks.region_weight
+    weight: 0.5
+    ohem:
+      scope: mask
+      ratio: 0.5
+      mask_threshold: 0.0
+      apply_mask_weight: true</code></pre>
+
+        <h3>ConvNeXt Tiny / ConvNeXtV2 Tiny 感知损失</h3>
+        <p>感知损失不联网下载权重。真实训练时需要准备本地 checkpoint，并通过 <code>weight_path</code> 指定。为了避免感知 loss 过慢，使用 <code>max_side</code> 在进入特征网络前对预测和 GT 同步降采样。</p>
+        <pre><code># timm ConvNeXtV2 Tiny
+- name: convnextv2_perceptual
+  type: perceptual
+  pred: outputs.scale1.imgt_pred
+  target: batch.targets.middle
+  weight: 0.05
+  interval: 1
+  args:
+    backend: timm
+    model_name: convnextv2_tiny
+    weight_path: weights/convnextv2_tiny.pth
+    min_weight_match_ratio: 0.75
+    max_side: 224
+    out_indices: [0, 1, 2]
+    feature_weights: [1.0, 0.5, 0.25]
+
+# torchvision ConvNeXt Tiny
+- name: convnext_torchvision_perceptual
+  type: perceptual
+  pred: outputs.scale1.imgt_pred
+  target: batch.targets.middle
+  weight: 0.05
+  interval: 1
+  args:
+    backend: torchvision
+    model_name: convnext_tiny
+    weight_path: weights/convnext_tiny_torchvision.pth
+    min_weight_match_ratio: 0.75
+    max_side: 224
+    out_indices: [0, 1, 2]
+    feature_weights: [1.0, 0.5, 0.25]</code></pre>
+        <div class="note">别把 <code>max_side</code> 设太大。perceptual loss 会参与反向传播，分辨率越大，显存和耗时都涨得很快。</div>
+      </section>
+
+      <section id="test-eval">
+        <h2>训练中测试集评估</h2>
+        <p>如果你希望“每训练一定次数就进入测试集统计一次”，直接配置 <code>trainer.test_interval</code>。这个间隔以 dataloader step 为单位，不是 optimizer step。</p>
+        <pre><code>trainer:
+  max_steps: 500000
+  gradient_accumulation_steps: 2
+  val_interval: 5000
+  test_interval: 20000
+  test_at_end: true</code></pre>
+        <p>周期 test 会复用 evaluation summary：按帧平均、按视频平均、按游戏宏平均、P10/P50/P90、最差视频列表、record/video/game 覆盖数，并写入 metrics 和 summary 文件。它可以通过训练过程自动执行，也可以用 <code>vfipipeline.evaluate</code> 单独执行。</p>
+        <p>如果启用了梯度累积，<code>val_interval</code>、<code>test_interval</code> 和 <code>checkpoint_interval</code> 必须落在完整累积边界上，配置加载阶段会检查这一点。</p>
+      </section>
+
+      <section id="outputs">
+        <h2>输出目录</h2>
+        <p>每次训练输出在 <code>runs/</code> 下。典型结构如下：</p>
+        <pre><code>runs/20260626_013000_tiny_sample/
+  artifacts/
+    run_info.json
+    run_summary.json
+    manifest_summary.json
+    git_diff.patch
+  checkpoints/
+    last.ckpt
+    best.ckpt
+    final.ckpt
+  visuals/
+    step_000000/
+    raw/
+  metrics.jsonl
+  metrics.csv
+  metrics_curves.png
+  metrics_curves_latest.png
+  train.log
+  errors_rank0.log</code></pre>
+        <p>恢复训练用完整 resume；只加载模型权重继续新实验，用 weights-only。</p>
+        <pre><code>python -m vfipipeline.train --config configs/train_vfi.yaml trainer.resume=runs/old/checkpoints/last.ckpt
+python -m vfipipeline.train --config configs/train_vfi.yaml trainer.resume=runs/old/checkpoints/best.ckpt trainer.weights_only=true</code></pre>
+      </section>
+
+      <section id="modify">
+        <h2>开发修改入口</h2>
+        <p>每次改动前先看 <code>AGENTS.md</code>。它是工程导航入口，包含“改动类型 -> 起始文件 -> 关联文件 -> 必跑测试”的路由表。不要先全仓库乱搜再改。</p>
+        <table>
+          <tr><th>你要做的事</th><th>先看哪里</th><th>常见牵连</th></tr>
+          <tr><td>加新配置字段</td><td><code>vfipipeline/config/schema.py</code>、<code>vfipipeline/config/load.py</code></td><td>示例 YAML、README/AGENTS、config/preflight tests。</td></tr>
+          <tr><td>改 manifest 或文件名解析</td><td><code>vfipipeline/data/manifest.py</code></td><td>split overlap、artifacts manifest summary、manifest sampler tests。</td></tr>
+          <tr><td>改 dataset batch 字段</td><td><code>vfipipeline/data/dataset.py</code></td><td>transforms、preflight、model forward、selector docs。</td></tr>
+          <tr><td>加增强或 overlay mask</td><td><code>vfipipeline/data/transforms.py</code></td><td>typed mask schema、flow geometry tests、loss mask selectors。</td></tr>
+          <tr><td>接生产模型</td><td><code>vfipipeline/models/build.py</code>、<code>adapters.py</code>、<code>forward.py</code></td><td>preflight、example configs、selector tests。</td></tr>
+          <tr><td>加 loss 或指标</td><td><code>vfipipeline/losses/basic.py</code>、<code>losses/build.py</code>、<code>engine/eval_metrics.py</code></td><td>config validation、selector semantics、metrics summary。</td></tr>
+          <tr><td>改训练循环</td><td><code>vfipipeline/engine/trainer.py</code></td><td>checkpoint、optimizer、freeze、DDP no_sync、metrics、visualization。</td></tr>
+          <tr><td>改 checkpoint/resume</td><td><code>vfipipeline/engine/checkpoint.py</code></td><td>entry validation、trainer counters、resume tests。</td></tr>
+          <tr><td>改 CUDA/NPU 后端</td><td><code>vfipipeline/runtime/backends.py</code></td><td>DDP entry tests、trainer setup、真实 Linux CUDA/CANN 验证。</td></tr>
+          <tr><td>改快速上手文档或样例图</td><td><code>README.html</code>、<code>samples/tiny_vfi</code>、<code>tools/generate_tiny_sample.py</code></td><td>sample manifest、sample train、quickstart tests。</td></tr>
+        </table>
+      </section>
+
+      <section id="distributed">
+        <h2>多卡 CUDA 与 Ascend NPU</h2>
+        <p>单进程时保持 <code>runtime.ddp: false</code>。多卡训练用 torchrun 风格环境变量启动，并把 <code>runtime.ddp</code> 设为 <code>true</code>。当前 Windows 本机可验证 CPU 和单卡 CUDA smoke/tiny sample；真实 8 卡 CUDA Linux 和 8 卡 CANN Linux 仍需要在目标环境验证。</p>
+        <pre><code># Linux CUDA 示例
+torchrun --nproc_per_node=8 -m vfipipeline.train --config configs/train_vfi.yaml runtime.device=cuda runtime.ddp=true
+
+# Linux Ascend/CANN 示例，具体环境变量以机器上的 torch_npu/HCCL 配置为准
+torchrun --nproc_per_node=8 -m vfipipeline.train --config configs/train_vfi.yaml runtime.device=npu runtime.ddp=true</code></pre>
+        <p>不要按整机 96 核直接给每个 rank 配几十个 worker。8 卡时每个进程都会创建自己的 dataloader worker，过高会导致 CPU、内存和文件系统争用。</p>
+      </section>
+
+      <section id="validation">
+        <h2>验证命令</h2>
+        <p>普通代码或文档改动后建议运行：</p>
+        <pre><code>python -m pytest
+python -m compileall -q vfipipeline
+git diff --check
+python -m vfipipeline.train --config configs/smoke.yaml
+python tools/generate_tiny_sample.py
+python -m vfipipeline.build_manifest --config configs/sample_manifest.yaml
+python -m vfipipeline.train --config configs/sample_train.yaml</code></pre>
+        <p>快速上手相关改动至少要跑：</p>
+        <pre><code>python -m pytest tests/test_quickstart_assets.py
+python tools/generate_tiny_sample.py
+python -m vfipipeline.build_manifest --config configs/sample_manifest.yaml
+python -m vfipipeline.train --config configs/sample_train.yaml</code></pre>
+      </section>
+
+      <section id="troubleshooting">
+        <h2>常见问题</h2>
+        <table>
+          <tr><th>现象</th><th>优先检查</th></tr>
+          <tr><td>selector 找不到</td><td>看 preflight 报告；确认模型输出是 <code>outputs.scale1.imgt_pred</code> 这类语义路径，batch selector 不要用数字下标。</td></tr>
+          <tr><td>训练启动前就失败</td><td>这是预期安全行为。优先看配置字段、manifest 是否存在、source name 是否匹配、train/val/test 是否视频级重叠、checkpoint 是否可加载。</td></tr>
+          <tr><td>周期测试不触发</td><td>确认 <code>trainer.test_interval &gt; 0</code>，且 interval 与 <code>gradient_accumulation_steps</code> 对齐；或者使用 <code>test_at_end: true</code>。</td></tr>
+          <tr><td>perceptual loss 很慢</td><td>降低 <code>max_side</code>、减少 <code>out_indices</code>、降低 interval，或者只在较高质量阶段启用。</td></tr>
+          <tr><td>小目标监督不明显</td><td>启用 overlay/focus crop，返回 typed masks，并用 <code>batch.masks.region_weight</code> 或 mask-scoped OHEM 加强区域 loss。</td></tr>
+          <tr><td>DDP interval loss 报 unused 参数</td><td>保持 zero-anchor 策略；不要在 DDP 下跳过分支 backward 图。静态图模式只在 preflight 确认参数使用集合稳定后启用。</td></tr>
+        </table>
+        <div class="note danger">当前已实现很多本地和 CPU DDP 测试，但 Linux 8 卡 CUDA 与 Linux 8 卡 CANN/NPU 仍是必须单独验证的目标环境风险。</div>
+      </section>
+    </article>
+  </main>
+</body>
+</html>

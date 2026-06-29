@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "clip_offsets": [
+    0,
+    1,
+    2
+  ],
+  "thresholds": {
+    "filtered_ratio_warn": 0.25
+  },
+  "totals": {
+    "source_count": 3,
+    "clip_count": 9,
+    "image_count": 15,
+    "matched_dirs": 3,
+    "valid_clips": 9,
+    "filtered_clips": 0,
+    "filtered_ratio": 0.0,
+    "parse_failures": 0,
+    "duplicate_frames": 0,
+    "missing_frames": 0,
+    "corrupt_images": 0,
+    "resolution_changes": 0,
+    "overlap_count": 0
+  },
+  "warnings": [],
+  "sources": [
+    {
+      "source": "tiny_train",
+      "glob_pattern": "samples/tiny_vfi/train/GameTinyTrain/*",
+      "matched_dirs": 1,
+      "empty_directories": 0,
+      "image_count": 5,
+      "valid_clips": 3,
+      "filtered_clips": 0,
+      "filtered_ratio": 0.0,
+      "filtered_by_reason": {},
+      "top_problem_directories": [],
+      "filtered_clip_examples": [],
+      "warnings": []
+    },
+    {
+      "source": "tiny_val",
+      "glob_pattern": "samples/tiny_vfi/val/GameTinyVal/*",
+      "matched_dirs": 1,
+      "empty_directories": 0,
+      "image_count": 5,
+      "valid_clips": 3,
+      "filtered_clips": 0,
+      "filtered_ratio": 0.0,
+      "filtered_by_reason": {},
+      "top_problem_directories": [],
+      "filtered_clip_examples": [],
+      "warnings": []
+    },
+    {
+      "source": "tiny_test",
+      "glob_pattern": "samples/tiny_vfi/test/GameTinyTest/*",
+      "matched_dirs": 1,
+      "empty_directories": 0,
+      "image_count": 5,
+      "valid_clips": 3,
+      "filtered_clips": 0,
+      "filtered_ratio": 0.0,
+      "filtered_by_reason": {},
+      "top_problem_directories": [],
+      "filtered_clip_examples": [],
+      "warnings": []
+    }
+  ]
+}

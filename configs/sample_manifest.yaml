@@ -1,0 +1,18 @@
+output: samples/tiny_vfi/manifests/tiny_vfi.json
+overlap_policy: error
+clip_offsets: [0, 1, 2]
+report:
+  output: samples/tiny_vfi/manifests/tiny_vfi.report.json
+  filtered_ratio_warn: 0.25
+  max_examples: 20
+parser:
+  regex:
+  frame_group: frame
+  video_group: video
+sources:
+  - name: tiny_train
+    glob: samples/tiny_vfi/train/GameTinyTrain/*
+  - name: tiny_val
+    glob: samples/tiny_vfi/val/GameTinyVal/*
+  - name: tiny_test
+    glob: samples/tiny_vfi/test/GameTinyTest/*
