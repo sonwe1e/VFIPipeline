@@ -6,7 +6,7 @@ from typing import Any
 
 from vfipipeline.config.schema import SourceConfig
 
-from .manifest import load_manifest
+from .manifest import compact_video_clip, iter_manifest_clips, load_manifest, manifest_source_names
 
 
 @dataclass
@@ -42,15 +42,33 @@ def collect_video_locations(split: str, sources: list[SourceConfig]) -> dict[str
     grouped: dict[tuple[str, str, str, str], dict[str, Any]] = {}
     for source in sources:
         manifest = load_manifest(source.manifest)
-        manifest_sources = sorted({clip.source for clip in manifest.clips})
+        manifest_sources = manifest_source_names(manifest)
         if source.name not in manifest_sources:
             raise ValueError(
                 f"source {source.name!r} has no clips in manifest {source.manifest!r}; "
                 f"available manifest sources: {manifest_sources}"
             )
-        for clip in manifest.clips:
-            if clip.source != source.name:
+        if manifest.videos:
+            for video in manifest.videos:
+                if video.source != source.name:
+                    continue
+                sample = compact_video_clip(video, 0, manifest.clip_offsets)
+                key = (video.video_id, source.name, source.manifest, video.source)
+                grouped[key] = {
+                    "split": split,
+                    "source": source.name,
+                    "manifest_source": video.source,
+                    "manifest": source.manifest,
+                    "sample_id": sample.sample_id,
+                    "frame_ids": sample.frame_ids,
+                    "path": sample.paths[0] if sample.paths else "",
+                    "clip_count": video.clip_count,
+                    "last_sample_id": sample.sample_id,
+                    "last_frame_ids": sample.frame_ids,
+                }
                 continue
+            continue
+        for clip in iter_manifest_clips(manifest, source.name):
             key = (clip.video_id, source.name, source.manifest, clip.source)
             location = grouped.get(key)
             if location is None:

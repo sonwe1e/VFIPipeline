@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "format": "clips",
   "clip_offsets": [
     0,
     1,
@@ -11,6 +12,7 @@
   "totals": {
     "source_count": 3,
     "clip_count": 9,
+    "video_count": 0,
     "image_count": 15,
     "matched_dirs": 3,
     "valid_clips": 9,

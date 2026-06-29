@@ -1,6 +1,11 @@
 output: samples/tiny_vfi/manifests/tiny_vfi.json
+format: clips
 overlap_policy: error
 clip_offsets: [0, 1, 2]
+scan:
+  image_probe: all
+  workers: 0
+path_compression: auto
 report:
   output: samples/tiny_vfi/manifests/tiny_vfi.report.json
   filtered_ratio_warn: 0.25

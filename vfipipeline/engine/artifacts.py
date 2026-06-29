@@ -126,12 +126,21 @@ def _git_info() -> dict[str, Any]:
 
 def _run_git(args: list[str]) -> str:
     try:
-        result = subprocess.run(["git", *args], cwd=Path.cwd(), text=True, capture_output=True, check=False, timeout=10)
+        result = subprocess.run(
+            ["git", *args],
+            cwd=Path.cwd(),
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            capture_output=True,
+            check=False,
+            timeout=10,
+        )
     except Exception as exc:
         return f"<git unavailable: {exc}>"
     if result.returncode != 0:
-        return result.stderr.strip()
-    return result.stdout.strip()
+        return (result.stderr or "").strip()
+    return (result.stdout or "").strip()
 
 
 def _write_json(path: Path, payload: Any) -> None:

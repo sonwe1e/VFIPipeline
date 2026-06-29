@@ -131,25 +131,33 @@ class HierarchicalDistributedSampler(StatefulSamplerMixin, Sampler[int]):
             raise ValueError("source weights must sum to positive")
         self.source_probs = [w / total for w in weights]
         for name in self.source_names:
-            if name not in dataset.source_to_indices:
+            if name not in dataset.source_to_indices and name not in dataset.source_to_compact_videos:
                 raise ValueError(f"source {name!r} has no samples in dataset")
 
     def __iter__(self) -> Iterator[int]:
         rng = random.Random(self.seed + self.epoch)
         global_indices: list[int] = []
-        source_to_videos: dict[str, dict[str, list[int]]] = {}
+        source_to_videos: dict[str, list[tuple[str, list[int] | int]]] = {}
         for source in self.source_names:
-            videos: dict[str, list[int]] = {}
-            for idx in self.dataset.source_to_indices[source]:
-                clip = self.dataset.clips[idx]
-                videos.setdefault(clip.video_id, []).append(idx)
-            source_to_videos[source] = videos
+            explicit_videos: dict[str, list[int]] = {}
+            for idx in self.dataset.source_to_indices.get(source, []):
+                clip = self.dataset.get_clip(idx)
+                explicit_videos.setdefault(clip.video_id, []).append(idx)
+            options: list[tuple[str, list[int] | int]] = [("explicit", indices) for indices in explicit_videos.values()]
+            for video_index in self.dataset.source_to_compact_videos.get(source, []):
+                options.append(("compact", video_index))
+            source_to_videos[source] = options
 
         for _ in range(self.total_size):
             source = rng.choices(self.source_names, weights=self.source_probs, k=1)[0]
             videos = source_to_videos[source]
-            video_id = rng.choice(list(videos.keys()))
-            global_indices.append(rng.choice(videos[video_id]))
+            kind, payload = rng.choice(videos)
+            if kind == "explicit":
+                global_indices.append(rng.choice(payload))  # type: ignore[arg-type]
+            else:
+                video_index = int(payload)
+                video = self.dataset.compact_video(video_index)
+                global_indices.append(self.dataset.compact_global_index(video_index, rng.randrange(video.clip_count)))
 
         rank_indices = global_indices[self.rank : self.total_size : self.world_size]
         rank_indices = rank_indices[self.consumed :]

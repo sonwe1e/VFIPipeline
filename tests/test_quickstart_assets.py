@@ -38,6 +38,30 @@ def test_docs_use_sample_manifest_for_runnable_commands():
     assert template_command not in agents
 
 
+def test_readme_html_explains_real_data_model_and_manifest_semantics():
+    html = (REPO_ROOT / "README.html").read_text(encoding="utf-8")
+
+    expected_snippets = [
+        "tools/generate_tiny_sample.py</code> 只生成样例图片",
+        "configs/sample_manifest.yaml</code> 是 manifest 构建配置",
+        "configs/sample_train.yaml</code> 是手写的训练配置",
+        "samples/tiny_vfi/manifests/",
+        "根目录下的真实数据 manifest 输出目录",
+        "configs/*manifest*.yaml",
+        "format: compact",
+        "scan.image_probe",
+        "first_per_video",
+        "path_compression: auto",
+        "Compact Manifest v2",
+        "python -m vfipipeline.build_manifest --config configs/my_game_manifest.yaml",
+        "python -m vfipipeline.train --config configs/my_game_train.yaml",
+        "StrictDictOutputAdapter",
+        "outputs.scale1.imgt_pred",
+    ]
+    for snippet in expected_snippets:
+        assert snippet in html
+
+
 def test_tiny_sample_generator_and_manifest_config_are_usable(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     generate_tiny_sample()

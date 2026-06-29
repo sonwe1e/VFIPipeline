@@ -270,6 +270,7 @@
       <strong>目录</strong>
       <a href="#quickstart">最快跑通</a>
       <a href="#sample-data">本地样例图片</a>
+      <a href="#directory-semantics">samples 与 manifests</a>
       <a href="#workflow">整体流程</a>
       <a href="#your-data">接入自己的数据</a>
       <a href="#train-config">训练配置怎么改</a>
@@ -297,6 +298,7 @@ python -m vfipipeline.train --config configs/smoke.yaml runtime.device=cuda runt
         <pre><code>python tools/generate_tiny_sample.py
 python -m vfipipeline.build_manifest --config configs/sample_manifest.yaml
 python -m vfipipeline.train --config configs/sample_train.yaml</code></pre>
+        <p>这三条命令的关系很简单：<code>tools/generate_tiny_sample.py</code> 只生成样例图片；<code>configs/sample_manifest.yaml</code> 是 manifest 构建配置，运行后写出 <code>samples/tiny_vfi/manifests/tiny_vfi.json</code> 和 report；<code>configs/sample_train.yaml</code> 是手写的训练配置，它引用样例 manifest 和 dummy model，不是由 sample 脚本自动生成。</p>
         <p>同一 tiny sample 也可以用单卡 CUDA 跑一遍：</p>
         <pre><code>python -m vfipipeline.train --config configs/sample_train.yaml runtime.device=cuda runtime.amp_dtype=fp32 logging.run_name=tiny_sample_cuda</code></pre>
 
@@ -329,11 +331,24 @@ python -m vfipipeline.evaluate --config configs/sample_train.yaml --checkpoint "
         </div>
         <table>
           <tr><th>路径</th><th>作用</th></tr>
-          <tr><td><code>tools/generate_tiny_sample.py</code></td><td>重新生成 64x64 train/val/test PNG 小样例。</td></tr>
-          <tr><td><code>configs/sample_manifest.yaml</code></td><td>扫描样例图片并生成 <code>samples/tiny_vfi/manifests/tiny_vfi.json</code>。</td></tr>
-          <tr><td><code>configs/sample_train.yaml</code></td><td>使用样例图片做短训、validation 和 test-at-end。</td></tr>
+          <tr><td><code>tools/generate_tiny_sample.py</code></td><td>只负责重新生成 64x64 train/val/test PNG 小样例，不生成训练配置。</td></tr>
+          <tr><td><code>configs/sample_manifest.yaml</code></td><td>manifest 构建配置，扫描样例图片并生成 <code>samples/tiny_vfi/manifests/tiny_vfi.json</code>。</td></tr>
+          <tr><td><code>configs/sample_train.yaml</code></td><td>手写训练配置，引用样例 manifest 和 dummy model，用于短训、validation 和 test-at-end。</td></tr>
           <tr><td><code>samples/tiny_vfi/manifests/tiny_vfi.report.json</code></td><td>manifest 诊断报告，记录每个 source 的有效 clip、坏图、解析失败、过滤原因等。</td></tr>
         </table>
+      </section>
+
+      <section id="directory-semantics">
+        <h2>samples 与 manifests</h2>
+        <p>这两个目录很容易混淆，可以按“仓库样例”和“本地生产生成物”来区分：</p>
+        <table>
+          <tr><th>路径</th><th>语义</th><th>是否提交</th></tr>
+          <tr><td><code>samples/</code></td><td>仓库内置的小样例图片、样例 manifest 和 report，用来跑 quickstart 与测试。</td><td>可以提交。</td></tr>
+          <tr><td><code>samples/tiny_vfi/manifests/</code></td><td>tiny sample 的固定 fixture，帮助文档和测试保持可复现。</td><td>可以提交。</td></tr>
+          <tr><td><code>manifests/</code></td><td>根目录下的真实数据 manifest 输出目录，通常包含本机路径、百万级数据索引和 report。</td><td>默认被 git 忽略，不提交。</td></tr>
+          <tr><td><code>configs/*manifest*.yaml</code></td><td>manifest builder 的配置文件。它们不是 manifest 输出本身，只描述要扫描哪些 source、如何解析文件名、输出到哪里。</td><td>模板和样例配置可以提交。</td></tr>
+        </table>
+        <div class="note">真实训练时通常复制 <code>configs/manifest.yaml</code> 到自己的配置名，填真实 glob 后构建根目录 <code>manifests/</code> 下的输出；训练配置再引用这些输出文件。</div>
       </section>
 
       <section id="workflow">
@@ -368,14 +383,32 @@ python -m vfipipeline.evaluate --config configs/sample_train.yaml --checkpoint "
       clipB_00000.png
       clipB_00001.png
       clipB_00002.png</code></pre>
+        <p>生产数据建议用 Compact Manifest v2。它按 source/video 存帧索引，规则命名图片会记录 <code>path_template + frame_ranges</code>，dataset 在 <code>__getitem__</code> 时懒生成 clip，不再把每个三帧 clip 的路径重复写进 JSON。先复制 <code>configs/manifest.yaml</code>，再把 source glob 改成真实目录。</p>
         <p>manifest 配置示例：</p>
         <pre><code>output: manifests/game_a_train.json
+format: compact
 clip_offsets: [0, 1, 2]
+scan:
+  image_probe: first_per_video
+  workers: 8
+path_compression: auto
+report:
+  output: manifests/game_a_train.report.json
+  filtered_ratio_warn: 0.25
+  max_examples: 20
 sources:
   - name: game_a_base
     glob: data/GameA/base*
   - name: game_a_hard
     glob: data/GameA/hard*</code></pre>
+        <p><code>scan.image_probe</code> 有三种模式：<code>all</code> 会逐图打开校验，适合小数据或最终严格检查；<code>first_per_video</code> 只探测每个视频第一张图，是百万级帧的默认选择；<code>none</code> 最快，但没有分辨率和坏图诊断。fast scan 没有逐图验证，后续坏图会在 dataset load 时通过 <code>data.sample_error_policy</code> 暴露。</p>
+        <h3>真实数据训练的最短路径</h3>
+        <ol>
+          <li>复制 <code>configs/manifest.yaml</code> 为自己的 manifest 构建配置，例如 <code>configs/my_game_manifest.yaml</code>，填真实 <code>sources[*].glob</code>、<code>format: compact</code>、<code>scan.image_probe</code> 和 report 输出。</li>
+          <li>构建 manifest：<code>python -m vfipipeline.build_manifest --config configs/my_game_manifest.yaml</code>。</li>
+          <li>复制 <code>configs/train_vfi.yaml</code> 为训练配置，例如 <code>configs/my_game_train.yaml</code>，把 <code>data.train_sources</code>、<code>val_sources</code>、<code>test_sources</code> 指向刚生成的 manifest，并填写真实模型的 <code>model.target</code>、adapter、forward selectors 和 loss selectors。</li>
+          <li>启动训练：<code>python -m vfipipeline.train --config configs/my_game_train.yaml</code>。训练会先 preflight；selector、shape、dtype、mask、尺度或 source 写错会在参数更新前失败。</li>
+        </ol>
         <p>默认文件名 parser 会读取文件名末尾的数字字段。若不同游戏或工具导出的命名不一致，可以设置全局 parser，也可以在单个 source 内覆盖 parser。</p>
         <pre><code>parser:
   regex: "^(?P&lt;video&gt;clip_[A-Z]+)_(?P&lt;frame&gt;[0-9]+)\\.png$"
@@ -389,7 +422,7 @@ sources:
       regex: "^(?P&lt;video&gt;shot[0-9]+)-(?P&lt;frame&gt;[0-9]+)\\.png$"
       frame_group: frame
       video_group: video</code></pre>
-        <p>manifest builder 会记录 glob 命中目录数、每目录图片数、解析失败、重复帧号、缺失帧号、坏图、分辨率变化、有效 clip、过滤原因和 source glob 重叠。大数据集出问题时，先看 manifest report，不要直接进训练碰运气。</p>
+        <p>manifest builder 会记录 glob 命中目录数、每目录图片数、解析失败、重复帧号、缺失帧号、坏图、分辨率变化、有效 clip、过滤原因和 source glob 重叠。Compact v2 的 report 会明确记录 <code>format</code>、<code>scan.image_probe</code>、<code>scan.workers</code> 和 <code>path_compression</code>，大数据集出问题时，先看 manifest report，不要直接进训练碰运气。</p>
       </section>
 
       <section id="train-config">

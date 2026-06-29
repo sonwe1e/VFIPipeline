@@ -7,13 +7,14 @@ import hashlib
 import json
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
 import yaml
-from PIL import Image, UnidentifiedImageError
+from PIL import Image
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 DIAGNOSTIC_EXAMPLE_LIMIT = 5
@@ -42,6 +43,22 @@ class ClipRecord:
     paths: list[str]
     width: int
     height: int
+
+
+@dataclass
+class CompactVideoRecord:
+    source: str
+    game: str
+    scene: str
+    video_id: str
+    width: int
+    height: int
+    frame_ranges: list[list[int]]
+    clip_start_ranges: list[list[int]]
+    clip_count: int
+    path_template: str | None = None
+    frame_paths: dict[str, str] = field(default_factory=dict)
+    path_compression: str = "none"
 
 
 @dataclass
@@ -74,6 +91,10 @@ class ManifestStats:
     filtered_clips: dict[str, int] = field(default_factory=lambda: defaultdict(int))
     filtered_clip_records: list[FilteredClipRecord] = field(default_factory=list)
     directory_reports: list[dict[str, Any]] = field(default_factory=list)
+    manifest_format: str = "clips"
+    image_probe: str = "all"
+    scan_workers: int = 0
+    path_compression: str = "auto"
 
 
 @dataclass
@@ -83,15 +104,64 @@ class Manifest:
     stats: list[ManifestStats]
     overlap_warnings: list[str]
     clip_offsets: list[int] = field(default_factory=lambda: [0, 1, 2])
+    videos: list[CompactVideoRecord] = field(default_factory=list)
+    manifest_format: str = "clips"
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "version": self.version,
+            "format": self.manifest_format,
             "clip_offsets": list(self.clip_offsets),
-            "clips": [asdict(c) for c in self.clips],
             "stats": [asdict(s) for s in self.stats],
             "overlap_warnings": self.overlap_warnings,
         }
+        if self.videos:
+            payload["videos"] = [asdict(v) for v in self.videos]
+        else:
+            payload["clips"] = [asdict(c) for c in self.clips]
+        return payload
+
+
+def manifest_source_names(manifest: Manifest) -> list[str]:
+    names = {clip.source for clip in manifest.clips}
+    names.update(video.source for video in manifest.videos)
+    return sorted(names)
+
+
+def manifest_clip_count(manifest: Manifest, source: str | None = None) -> int:
+    count = sum(1 for clip in manifest.clips if source is None or clip.source == source)
+    count += sum(video.clip_count for video in manifest.videos if source is None or video.source == source)
+    return count
+
+
+def iter_manifest_clips(manifest: Manifest, source: str | None = None) -> Iterable[ClipRecord]:
+    for clip in manifest.clips:
+        if source is None or clip.source == source:
+            yield clip
+    for video in manifest.videos:
+        if source is not None and video.source != source:
+            continue
+        for local_index in range(video.clip_count):
+            yield compact_video_clip(video, local_index, manifest.clip_offsets)
+
+
+def compact_video_clip(video: CompactVideoRecord, local_index: int, clip_offsets: Sequence[int]) -> ClipRecord:
+    if local_index < 0 or local_index >= video.clip_count:
+        raise IndexError(f"compact video clip index {local_index} out of range for {video.video_id!r}")
+    base_frame_id = _range_value_at(video.clip_start_ranges, local_index)
+    frame_ids = [base_frame_id + offset for offset in clip_offsets]
+    paths = [_resolve_compact_frame_path(video, frame_id) for frame_id in frame_ids]
+    return ClipRecord(
+        sample_id=_stable_id([video.source, video.video_id, *frame_ids]),
+        source=video.source,
+        game=video.game,
+        scene=video.scene,
+        video_id=video.video_id,
+        frame_ids=frame_ids,
+        paths=paths,
+        width=video.width,
+        height=video.height,
+    )
 
 
 def summarize_manifest(manifest: Manifest | str | Path, max_examples: int = 5) -> dict[str, Any]:
@@ -100,8 +170,10 @@ def summarize_manifest(manifest: Manifest | str | Path, max_examples: int = 5) -
     loaded = load_manifest(manifest) if isinstance(manifest, (str, Path)) else manifest
     summary: dict[str, Any] = {
         "version": loaded.version,
+        "format": loaded.manifest_format,
         "clip_offsets": list(loaded.clip_offsets),
-        "clip_count": len(loaded.clips),
+        "clip_count": manifest_clip_count(loaded),
+        "video_count": len(loaded.videos),
         "source_count": len(loaded.stats),
         "overlap_count": len(loaded.overlap_warnings),
         "sources": [],
@@ -145,7 +217,7 @@ def summarize_source_manifest(source: Any, max_examples: int = 5) -> dict[str, A
     if manifest_path is None:
         raise ValueError(f"source {source_name!r} has no manifest path")
     loaded = load_manifest(manifest_path)
-    manifest_sources = sorted({clip.source for clip in loaded.clips})
+    manifest_sources = manifest_source_names(loaded)
     if source_name not in manifest_sources:
         raise ValueError(
             f"source {source_name!r} has no clips in manifest {manifest_path!r}; "
@@ -160,11 +232,13 @@ def summarize_source_manifest(source: Any, max_examples: int = 5) -> dict[str, A
         stats=[stat for stat in loaded.stats if stat.source == source_name],
         overlap_warnings=source_overlap_warnings,
         clip_offsets=list(loaded.clip_offsets),
+        videos=[video for video in loaded.videos if video.source == source_name],
+        manifest_format=loaded.manifest_format,
     )
     summary = summarize_manifest(filtered, max_examples=max_examples)
     summary["configured_source"] = source_name
     summary["manifest"] = str(manifest_path)
-    summary["manifest_clip_count"] = len(loaded.clips)
+    summary["manifest_clip_count"] = manifest_clip_count(loaded)
     summary["manifest_source_count"] = len(loaded.stats)
     summary["manifest_overlap_count"] = len(loaded.overlap_warnings)
     summary["manifest_sources"] = manifest_sources
@@ -203,6 +277,7 @@ def build_manifest_report(
     loaded = load_manifest(manifest) if isinstance(manifest, (str, Path)) else manifest
     report: dict[str, Any] = {
         "version": loaded.version,
+        "format": loaded.manifest_format,
         "clip_offsets": list(loaded.clip_offsets),
         "thresholds": {"filtered_ratio_warn": filtered_ratio_warn},
         "totals": _manifest_totals(loaded),
@@ -239,7 +314,8 @@ def _manifest_totals(manifest: Manifest) -> dict[str, Any]:
     candidates = valid + filtered
     return {
         "source_count": len(manifest.stats),
-        "clip_count": len(manifest.clips),
+        "clip_count": manifest_clip_count(manifest),
+        "video_count": len(manifest.videos),
         "image_count": sum(stat.image_count for stat in manifest.stats),
         "matched_dirs": sum(stat.matched_dirs for stat in manifest.stats),
         "valid_clips": valid,
@@ -422,6 +498,119 @@ def _filename_parser_from_config(config: Any, context: str = "parser") -> Filena
     )
 
 
+def _normalize_manifest_format(value: str | None) -> str:
+    manifest_format = (value or "clips").strip().lower()
+    aliases = {"v1": "clips", "clip": "clips", "clips": "clips", "compact": "compact", "v2": "compact"}
+    if manifest_format not in aliases:
+        raise ValueError("format must be one of: clips, compact")
+    return aliases[manifest_format]
+
+
+def _normalize_image_probe(value: str | None, manifest_format: str) -> str:
+    default = "first_per_video" if manifest_format == "compact" else "all"
+    image_probe = (value or default).strip().lower()
+    if image_probe not in {"all", "first_per_video", "none"}:
+        raise ValueError("scan.image_probe must be one of: all, first_per_video, none")
+    return image_probe
+
+
+def _normalize_path_compression(value: str | None) -> str:
+    path_compression = (value or "auto").strip().lower()
+    if path_compression not in {"auto", "none"}:
+        raise ValueError("path_compression must be one of: auto, none")
+    return path_compression
+
+
+def _normalize_scan_workers(value: int | None) -> int:
+    workers = int(value or 0)
+    if workers < 0:
+        raise ValueError("scan.workers must be non-negative")
+    return workers
+
+
+def _ranges_from_sorted_ids(ids: Sequence[int]) -> list[list[int]]:
+    if not ids:
+        return []
+    ranges: list[list[int]] = []
+    start = prev = int(ids[0])
+    for raw in ids[1:]:
+        value = int(raw)
+        if value == prev + 1:
+            prev = value
+            continue
+        ranges.append([start, prev])
+        start = prev = value
+    ranges.append([start, prev])
+    return ranges
+
+
+def _count_ranges(ranges: Sequence[Sequence[int]]) -> int:
+    return sum(int(end) - int(start) + 1 for start, end in ranges)
+
+
+def _range_value_at(ranges: Sequence[Sequence[int]], index: int) -> int:
+    remaining = int(index)
+    for start, end in ranges:
+        length = int(end) - int(start) + 1
+        if remaining < length:
+            return int(start) + remaining
+        remaining -= length
+    raise IndexError(f"range index {index} out of bounds")
+
+
+def _resolve_compact_frame_path(video: CompactVideoRecord, frame_id: int) -> str:
+    if video.path_template:
+        return video.path_template.format(frame=frame_id)
+    key = str(frame_id)
+    if key not in video.frame_paths:
+        raise KeyError(f"compact video {video.video_id!r} has no path for frame {frame_id}")
+    return video.frame_paths[key]
+
+
+def _compact_path_template(path: Path, frame_id: int) -> str | None:
+    filename = path.name
+    matches = list(re.finditer(r"\d+", filename))
+    for match in reversed(matches):
+        if int(match.group(0)) != frame_id:
+            continue
+        prefix = filename[: match.start()].replace("{", "{{").replace("}", "}}")
+        suffix = filename[match.end() :].replace("{", "{{").replace("}", "}}")
+        width = len(match.group(0))
+        templated = f"{prefix}{{frame:0{width}d}}{suffix}"
+        return str(path.parent / templated)
+    return None
+
+
+def _compact_paths(frames: dict[int, FrameRecord], mode: str) -> tuple[str | None, dict[str, str], str]:
+    if mode == "none" or not frames:
+        return None, {str(frame_id): record.path for frame_id, record in sorted(frames.items())}, "none"
+    template: str | None = None
+    for frame_id, record in sorted(frames.items()):
+        candidate = _compact_path_template(Path(record.path), frame_id)
+        if candidate is None:
+            return None, {str(fid): item.path for fid, item in sorted(frames.items())}, "none"
+        if template is None:
+            template = candidate
+        elif template != candidate:
+            return None, {str(fid): item.path for fid, item in sorted(frames.items())}, "none"
+    return template, {}, "template"
+
+
+def _probe_images(paths: Sequence[Path], workers: int) -> dict[Path, tuple[int, int] | Exception]:
+    unique_paths = list(dict.fromkeys(paths))
+    if workers <= 1 or len(unique_paths) <= 1:
+        return {path: _safe_probe_image(path) for path in unique_paths}
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        return dict(zip(unique_paths, executor.map(_safe_probe_image, unique_paths)))
+
+
+def _safe_probe_image(path: Path) -> tuple[int, int] | Exception:
+    try:
+        return _probe_image(path)
+    except Exception as exc:  # returned for diagnostics, not swallowed
+        return exc
+
+
 def _iter_image_files(directory: Path) -> list[Path]:
     files: list[Path] = []
     for item in directory.iterdir():
@@ -432,9 +621,9 @@ def _iter_image_files(directory: Path) -> list[Path]:
 
 def _probe_image(path: Path) -> tuple[int, int]:
     with Image.open(path) as im:
+        size = im.size
         im.verify()
-    with Image.open(path) as im:
-        return im.size
+        return size
 
 
 def _record_filtered_clip(
@@ -501,13 +690,22 @@ def build_manifest(
     parser: Optional[FilenameParser] = None,
     overlap_policy: str = "warn",
     logger: Optional[logging.Logger] = None,
+    manifest_format: str = "clips",
+    image_probe: str | None = None,
+    scan_workers: int = 0,
+    path_compression: str = "auto",
 ) -> Manifest:
     if overlap_policy not in {"error", "warn", "ignore"}:
         raise ValueError("overlap_policy must be one of: error, warn, ignore")
     _validate_manifest_sources(sources)
     offsets = _normalize_clip_offsets(clip_offsets)
     parser = parser or FilenameParser()
+    manifest_format = _normalize_manifest_format(manifest_format)
+    image_probe = _normalize_image_probe(image_probe, manifest_format)
+    scan_workers = _normalize_scan_workers(scan_workers)
+    path_compression = _normalize_path_compression(path_compression)
     clips: list[ClipRecord] = []
+    videos: list[CompactVideoRecord] = []
     stats: list[ManifestStats] = []
     path_to_sources: dict[str, list[str]] = defaultdict(list)
 
@@ -517,8 +715,13 @@ def build_manifest(
         source_parser = _filename_parser_from_config(src["parser"], f"source {name!r}.parser") if "parser" in src else parser
         directories = [Path(p) for p in glob.glob(pattern) if Path(p).is_dir()]
         stat = ManifestStats(source=name, glob_pattern=pattern, matched_dirs=len(directories))
+        stat.manifest_format = manifest_format
+        stat.image_probe = image_probe
+        stat.scan_workers = scan_workers
+        stat.path_compression = path_compression
         grouped: dict[tuple[str, str, str, str], dict[int, FrameRecord]] = defaultdict(dict)
         resolutions: dict[tuple[str, str, str, str], set[tuple[int, int]]] = defaultdict(set)
+        seen_frame_paths: dict[tuple[str, str, str, str], dict[int, Path]] = defaultdict(dict)
 
         for directory in sorted(directories):
             parts = directory.parts
@@ -534,8 +737,11 @@ def build_manifest(
                 "parse_failure_examples": [],
                 "duplicate_frame_examples": [],
                 "corrupt_image_examples": [],
+                "image_probe": image_probe,
+                "scan_workers": scan_workers,
             }
             stat.image_count += len(files)
+            pending: list[dict[str, Any]] = []
             for path in files:
                 path_to_sources[str(path.resolve())].append(name)
                 try:
@@ -547,35 +753,84 @@ def build_manifest(
                     continue
                 video_id = f"{game}/{scene}/{video_local}"
                 key = (name, game, scene, video_id)
-                if frame_id in grouped[key]:
+                if frame_id in seen_frame_paths[key]:
                     stat.duplicate_frames += 1
                     dir_report["duplicate_frames"] += 1
-                    existing = grouped[key][frame_id]
+                    existing_path = seen_frame_paths[key][frame_id]
                     _append_limited_example(
                         dir_report["duplicate_frame_examples"],
                         {
                             "frame_id": frame_id,
                             "video_id": video_id,
                             "path": str(path),
-                            "existing_path": existing.path,
+                            "existing_path": str(existing_path),
                         },
                     )
                     continue
-                try:
-                    width, height = _probe_image(path)
-                except (OSError, UnidentifiedImageError):
-                    stat.corrupt_images += 1
-                    dir_report["corrupt_images"] += 1
-                    _append_limited_example(dir_report["corrupt_image_examples"], str(path))
+                seen_frame_paths[key][frame_id] = path
+                pending.append(
+                    {
+                        "path": path,
+                        "key": key,
+                        "frame_id": frame_id,
+                        "video_id": video_id,
+                        "game": game,
+                        "scene": scene,
+                    }
+                )
+
+            first_probe_by_key: dict[tuple[str, str, str, str], Path] = {}
+            if image_probe == "all":
+                probe_paths = [item["path"] for item in pending]
+            elif image_probe == "first_per_video":
+                for item in sorted(pending, key=lambda value: (value["key"], value["frame_id"])):
+                    first_probe_by_key.setdefault(item["key"], item["path"])
+                probe_paths = list(first_probe_by_key.values())
+            else:
+                probe_paths = []
+            probe_results = _probe_images(probe_paths, scan_workers)
+            key_sizes: dict[tuple[str, str, str, str], tuple[int, int]] = {}
+            failed_keys: set[tuple[str, str, str, str]] = set()
+            if image_probe == "first_per_video":
+                path_to_key = {path: key for key, path in first_probe_by_key.items()}
+                for path, result in probe_results.items():
+                    key = path_to_key[path]
+                    if isinstance(result, Exception):
+                        failed_keys.add(key)
+                        stat.corrupt_images += 1
+                        dir_report["corrupt_images"] += 1
+                        _append_limited_example(dir_report["corrupt_image_examples"], str(path))
+                    else:
+                        key_sizes[key] = result
+
+            for item in pending:
+                path = item["path"]
+                key = item["key"]
+                if key in failed_keys:
                     continue
+                if image_probe == "all":
+                    result = probe_results.get(path)
+                    if isinstance(result, Exception):
+                        stat.corrupt_images += 1
+                        dir_report["corrupt_images"] += 1
+                        _append_limited_example(dir_report["corrupt_image_examples"], str(path))
+                        continue
+                    if result is None:
+                        width, height = 0, 0
+                    else:
+                        width, height = result
+                elif image_probe == "first_per_video":
+                    width, height = key_sizes[key]
+                else:
+                    width, height = 0, 0
                 resolutions[key].add((width, height))
-                grouped[key][frame_id] = FrameRecord(
+                grouped[key][item["frame_id"]] = FrameRecord(
                     path=str(path),
-                    frame_id=frame_id,
-                    video_id=video_id,
+                    frame_id=item["frame_id"],
+                    video_id=item["video_id"],
                     source=name,
-                    game=game,
-                    scene=scene,
+                    game=item["game"],
+                    scene=item["scene"],
                     width=width,
                     height=height,
                 )
@@ -588,6 +843,7 @@ def build_manifest(
             source, game, scene, video_id = key
             frame_ids = sorted(frames)
             frame_set = set(frame_ids)
+            valid_starts: list[int] = []
             for frame_id in frame_ids:
                 wanted = [frame_id + off for off in offsets]
                 if frame_id + max_offset > frame_ids[-1]:
@@ -630,21 +886,45 @@ def build_manifest(
                         },
                     )
                     continue
-                sample_id = _stable_id([source, video_id, *wanted])
-                clips.append(
-                    ClipRecord(
-                        sample_id=sample_id,
+                valid_starts.append(frame_id)
+                if manifest_format == "clips":
+                    sample_id = _stable_id([source, video_id, *wanted])
+                    clips.append(
+                        ClipRecord(
+                            sample_id=sample_id,
+                            source=source,
+                            game=game,
+                            scene=scene,
+                            video_id=video_id,
+                            frame_ids=wanted,
+                            paths=[r.path for r in records],
+                            width=records[0].width,
+                            height=records[0].height,
+                        )
+                    )
+                    stat.valid_clips += 1
+            if manifest_format == "compact" and valid_starts:
+                template, frame_paths, compression = _compact_paths(frames, path_compression)
+                first_record = frames[frame_ids[0]]
+                clip_start_ranges = _ranges_from_sorted_ids(valid_starts)
+                clip_count = _count_ranges(clip_start_ranges)
+                videos.append(
+                    CompactVideoRecord(
                         source=source,
                         game=game,
                         scene=scene,
                         video_id=video_id,
-                        frame_ids=wanted,
-                        paths=[r.path for r in records],
-                        width=records[0].width,
-                        height=records[0].height,
+                        width=first_record.width,
+                        height=first_record.height,
+                        frame_ranges=_ranges_from_sorted_ids(frame_ids),
+                        clip_start_ranges=clip_start_ranges,
+                        clip_count=clip_count,
+                        path_template=template,
+                        frame_paths=frame_paths,
+                        path_compression=compression,
                     )
                 )
-                stat.valid_clips += 1
+                stat.valid_clips += clip_count
         stats.append(stat)
 
     overlap = []
@@ -660,7 +940,15 @@ def build_manifest(
         if overlap_policy == "warn" and logger:
             logger.warning("source glob overlap detected:\n%s", message)
 
-    manifest = Manifest(version=1, clips=clips, stats=stats, overlap_warnings=overlap, clip_offsets=list(offsets))
+    manifest = Manifest(
+        version=2 if manifest_format == "compact" else 1,
+        clips=clips,
+        stats=stats,
+        overlap_warnings=overlap,
+        clip_offsets=list(offsets),
+        videos=videos,
+        manifest_format=manifest_format,
+    )
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp = output.with_suffix(output.suffix + ".tmp")
@@ -668,19 +956,26 @@ def build_manifest(
         json.dump(manifest.to_dict(), f, ensure_ascii=False, indent=2)
     tmp.replace(output)
     if logger:
-        logger.info("wrote manifest %s with %d clips", output, len(clips))
+        logger.info("wrote manifest %s with %d clips", output, manifest_clip_count(manifest))
     return manifest
 
 
 def load_manifest(path: str | Path) -> Manifest:
     with Path(path).open("r", encoding="utf-8") as f:
         data = json.load(f)
+    videos = [
+        video if isinstance(video, CompactVideoRecord) else CompactVideoRecord(**video)
+        for video in data.get("videos", [])
+    ]
+    manifest_format = data.get("format") or ("compact" if videos else "clips")
     return Manifest(
         version=data["version"],
         clips=[ClipRecord(**item) for item in data.get("clips", [])],
         stats=[_load_manifest_stat(item) for item in data.get("stats", [])],
         overlap_warnings=list(data.get("overlap_warnings", [])),
         clip_offsets=list(data.get("clip_offsets", [0, 1, 2])),
+        videos=videos,
+        manifest_format=manifest_format,
     )
 
 
@@ -700,6 +995,10 @@ def main() -> None:
     parser.add_argument("--source", action="append", help="name=glob pattern")
     parser.add_argument("--output")
     parser.add_argument("--clip-offsets", help="comma-separated relative frame offsets, for example 0,1,2,3,4")
+    parser.add_argument("--format", dest="manifest_format", choices=["clips", "compact"], default=None)
+    parser.add_argument("--image-probe", choices=["all", "first_per_video", "none"], default=None)
+    parser.add_argument("--scan-workers", type=int, default=0)
+    parser.add_argument("--path-compression", choices=["auto", "none"], default="auto")
     parser.add_argument("--report-output")
     parser.add_argument("--filtered-ratio-warn", type=float, default=0.25)
     parser.add_argument("--report-max-examples", type=int, default=20)
@@ -713,6 +1012,13 @@ def main() -> None:
         filename_parser = _filename_parser_from_config(parser_cfg, "parser")
         overlap_policy = cfg.get("overlap_policy", "warn")
         clip_offsets = _parse_clip_offsets(cfg.get("clip_offsets"))
+        manifest_format = _normalize_manifest_format(cfg.get("format", args.manifest_format))
+        scan_cfg = cfg.get("scan", {}) or {}
+        if not isinstance(scan_cfg, Mapping):
+            raise ValueError("scan must be a mapping")
+        image_probe = _normalize_image_probe(scan_cfg.get("image_probe", args.image_probe), manifest_format)
+        scan_workers = _normalize_scan_workers(scan_cfg.get("workers", args.scan_workers))
+        path_compression = _normalize_path_compression(cfg.get("path_compression", args.path_compression))
         report_cfg = cfg.get("report", {}) or {}
         report_output = report_cfg.get("output", args.report_output)
         filtered_ratio_warn = float(report_cfg.get("filtered_ratio_warn", args.filtered_ratio_warn))
@@ -728,6 +1034,10 @@ def main() -> None:
         filename_parser = FilenameParser()
         overlap_policy = "warn"
         clip_offsets = _parse_clip_offsets(args.clip_offsets)
+        manifest_format = _normalize_manifest_format(args.manifest_format)
+        image_probe = _normalize_image_probe(args.image_probe, manifest_format)
+        scan_workers = _normalize_scan_workers(args.scan_workers)
+        path_compression = _normalize_path_compression(args.path_compression)
         report_output = args.report_output
         filtered_ratio_warn = args.filtered_ratio_warn
         report_max_examples = args.report_max_examples
@@ -737,6 +1047,10 @@ def main() -> None:
         clip_offsets=clip_offsets,
         parser=filename_parser,
         overlap_policy=overlap_policy,
+        manifest_format=manifest_format,
+        image_probe=image_probe,
+        scan_workers=scan_workers,
+        path_compression=path_compression,
     )
     if report_output:
         write_manifest_report(

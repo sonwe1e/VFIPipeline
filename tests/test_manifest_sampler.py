@@ -9,7 +9,16 @@ import yaml
 
 from vfipipeline.config.schema import SourceConfig
 from vfipipeline.data.dataset import ManifestVfiDataset
-from vfipipeline.data.manifest import build_manifest, build_manifest_report, load_manifest, summarize_manifest, summarize_source_manifests
+import vfipipeline.data.manifest as manifest_module
+from vfipipeline.data.manifest import (
+    build_manifest,
+    build_manifest_report,
+    iter_manifest_clips,
+    load_manifest,
+    manifest_clip_count,
+    summarize_manifest,
+    summarize_source_manifests,
+)
 from vfipipeline.data.sampler import DistributedEvalSampler, HierarchicalDistributedSampler
 from vfipipeline.data.splits import collect_video_locations, validate_video_split_overlap
 
@@ -257,6 +266,141 @@ def test_manifest_report_rejects_invalid_report_options(tmp_path):
             assert pattern in str(exc)
         else:
             raise AssertionError(f"expected invalid report options {kwargs!r} to raise")
+
+
+def test_compact_manifest_matches_v1_clip_ids_and_uses_path_template(tmp_path):
+    scene = tmp_path / "data" / "GameA" / "base1"
+    for frame in range(5):
+        _write_frame(scene / f"tiny_{frame:05d}.png")
+    v1_path = tmp_path / "manifest_v1.json"
+    v2_path = tmp_path / "manifest_v2.json"
+
+    v1 = build_manifest([{"name": "base", "glob": str(scene)}], v1_path)
+    v2 = build_manifest(
+        [{"name": "base", "glob": str(scene)}],
+        v2_path,
+        manifest_format="compact",
+        image_probe="first_per_video",
+    )
+    loaded = load_manifest(v2_path)
+    v1_ids = [clip.sample_id for clip in v1.clips]
+    v2_clips = list(iter_manifest_clips(loaded))
+
+    assert loaded.version == 2
+    assert loaded.manifest_format == "compact"
+    assert loaded.clips == []
+    assert manifest_clip_count(loaded) == len(v1.clips) == 3
+    assert [clip.sample_id for clip in v2_clips] == v1_ids
+    assert loaded.videos[0].path_template is not None
+    assert "{frame:05d}" in loaded.videos[0].path_template
+    assert loaded.videos[0].frame_paths == {}
+    assert loaded.videos[0].frame_ranges == [[0, 4]]
+    assert loaded.videos[0].clip_start_ranges == [[0, 2]]
+
+
+def test_compact_manifest_path_compression_falls_back_for_irregular_names(tmp_path):
+    scene = tmp_path / "data" / "GameA" / "base1"
+    names = ["left_0.png", "middle_1.png", "right_2.png", "extra_3.png"]
+    for name in names:
+        _write_frame(scene / name)
+    out = tmp_path / "manifest_v2.json"
+
+    manifest = build_manifest(
+        [
+            {
+                "name": "base",
+                "glob": str(scene),
+                "parser": {"regex": r".*_(?P<frame>\d+)", "frame_group": "frame", "video_group": None},
+            }
+        ],
+        out,
+        manifest_format="compact",
+        image_probe="first_per_video",
+    )
+
+    video = manifest.videos[0]
+    assert video.path_template is None
+    assert video.path_compression == "none"
+    assert sorted(video.frame_paths) == ["0", "1", "2", "3"]
+
+
+def test_compact_manifest_first_per_video_probe_does_not_open_every_image(tmp_path, monkeypatch):
+    scene = tmp_path / "data" / "GameA" / "base1"
+    for frame in range(7):
+        _write_frame(scene / f"tiny_{frame:05d}.png")
+    out = tmp_path / "manifest_v2.json"
+    probed: list[Path] = []
+
+    def fake_probe(path: Path) -> tuple[int, int]:
+        probed.append(path)
+        return (8, 8)
+
+    monkeypatch.setattr(manifest_module, "_probe_image", fake_probe)
+    manifest = build_manifest(
+        [{"name": "base", "glob": str(scene)}],
+        out,
+        manifest_format="compact",
+        image_probe="first_per_video",
+    )
+
+    assert len(probed) == 1
+    assert manifest.stats[0].image_probe == "first_per_video"
+    assert manifest.stats[0].valid_clips == 5
+
+
+def test_compact_manifest_dataset_and_sampler_are_lazy_compatible(tmp_path):
+    base_scene = tmp_path / "data" / "GameA" / "base"
+    hard_scene = tmp_path / "data" / "GameA" / "hard"
+    for frame in range(6):
+        _write_frame(base_scene / f"base_{frame:05d}.png")
+        _write_frame(hard_scene / f"hard_{frame:05d}.png")
+    out = tmp_path / "manifest_v2.json"
+    manifest = build_manifest(
+        [{"name": "base", "glob": str(base_scene)}, {"name": "hard", "glob": str(hard_scene)}],
+        out,
+        manifest_format="compact",
+        image_probe="first_per_video",
+    )
+    dataset = ManifestVfiDataset(
+        [
+            SourceConfig(name="base", manifest=str(out), weight=0.8),
+            SourceConfig(name="hard", manifest=str(out), weight=0.2),
+        ]
+    )
+    sampler = HierarchicalDistributedSampler(
+        dataset,
+        [SourceConfig(name="base", manifest=str(out), weight=0.8), SourceConfig(name="hard", manifest=str(out), weight=0.2)],
+        samples_per_epoch=200,
+        seed=3,
+    )
+
+    assert manifest_clip_count(manifest) == 8
+    assert len(dataset.clips) == 0
+    assert len(dataset) == 8
+    item = dataset[0]
+    assert item["inputs"]["img0"].shape == (3, 8, 8)
+    assert item["targets"]["middle"].shape == (3, 8, 8)
+    counts = Counter(dataset.get_clip(index).source for index in sampler)
+    assert counts["base"] > counts["hard"]
+
+    src = [SourceConfig(name="base", manifest=str(out), weight=0.8), SourceConfig(name="hard", manifest=str(out), weight=0.2)]
+    rank0 = HierarchicalDistributedSampler(dataset, src, samples_per_epoch=20, rank=0, world_size=2, seed=7)
+    rank1 = HierarchicalDistributedSampler(dataset, src, samples_per_epoch=20, rank=1, world_size=2, seed=7)
+    seq0 = list(rank0)
+    seq1 = list(rank1)
+    assert len(seq0) == len(seq1) == 10
+    reconstructed = []
+    for offset in range(len(seq0)):
+        reconstructed.extend([seq0[offset], seq1[offset]])
+    expected = list(HierarchicalDistributedSampler(dataset, src, samples_per_epoch=20, rank=0, world_size=1, seed=7))
+    assert reconstructed == expected
+
+    rank0.advance(3)
+    resumed = HierarchicalDistributedSampler(dataset, src, samples_per_epoch=20, rank=0, world_size=2, seed=7)
+    resumed.load_state_dict(rank0.state_dict())
+    assert list(resumed) == seq0[3:]
+    resumed.set_epoch(1)
+    assert list(resumed) != seq0
 
 
 def test_manifest_cli_writes_report_from_config(tmp_path):

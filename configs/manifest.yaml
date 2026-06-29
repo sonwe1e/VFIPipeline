@@ -1,9 +1,17 @@
 output: manifests/train_game_a_base.json
+format: compact
 overlap_policy: warn
 # Relative offsets inside each generated clip. Use [0, 1, 2] for normal
 # triplets, [0, 1, 2, 3] for endpoint-to-two-frame supervision, and
 # [0, 1, 2, 3, 4] for five-frame sliding-window contracts.
 clip_offsets: [0, 1, 2]
+scan:
+  # Production-scale default: probe one image per video for dimensions and
+  # leave rare corrupt-frame recovery to dataset load via sample_error_policy.
+  # Use all for exhaustive offline validation on smaller datasets.
+  image_probe: first_per_video  # all | first_per_video | none
+  workers: 8
+path_compression: auto  # auto | none
 report:
   output: manifests/train_game_a_base.report.json
   filtered_ratio_warn: 0.25

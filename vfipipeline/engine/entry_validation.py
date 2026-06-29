@@ -5,7 +5,7 @@ from typing import Iterable, Any
 
 import torch
 
-from vfipipeline.data.manifest import load_manifest
+from vfipipeline.data.manifest import load_manifest, manifest_source_names
 from vfipipeline.engine.checkpoint import diff_configs
 
 
@@ -54,7 +54,7 @@ def validate_source_manifest_files(sources: Iterable[Any], context: str) -> None
                 f"{context} source {source.name!r} manifest cannot be loaded: {manifest_path}: "
                 f"{type(exc).__name__}: {exc}"
             ) from exc
-        manifest_sources = sorted({clip.source for clip in manifest.clips})
+        manifest_sources = manifest_source_names(manifest)
         if source.name not in manifest_sources:
             raise ValueError(
                 f"{context} source {source.name!r} has no clips in manifest {manifest_path}; "

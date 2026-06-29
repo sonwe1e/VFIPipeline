@@ -63,6 +63,8 @@ Evaluation has the same entry safety checks, then builds deterministic val/test 
 
 ## Data And Selector Contract
 - Manifest clips are generated before training. Runtime training must not glob large datasets.
+- Manifest v1 uses explicit `clips`; Compact Manifest v2 uses video-level records with lazy clip generation. Keep both formats loadable unless a deliberate migration plan updates tests and docs.
+- For production-scale datasets, prefer `format: compact`, `scan.image_probe: first_per_video`, and `path_compression: auto`. Use `scan.image_probe: all` for exhaustive offline validation on smaller data, and document the reduced diagnostics when using `none`.
 - `clip_offsets` describes relative frame positions. Three-frame VFI uses `[0, 1, 2]`; one-to-many and sliding-window configs may use longer offsets.
 - `collate_batch` exposes both list-style `batch.frames` for model code and semantic dictionaries such as `batch.inputs.frames.f0` and `batch.targets.frames.f1` for selectors.
 - Production model outputs should be nested dictionaries, for example `outputs.scale1.imgt_pred`.
@@ -73,7 +75,7 @@ Evaluation has the same entry safety checks, then builds deterministic val/test 
 | Change type | Start here | Also inspect | Required tests/docs |
 | --- | --- | --- | --- |
 | YAML schema or CLI override behavior | `vfipipeline/config/schema.py`, `vfipipeline/config/load.py` | `configs/*.yaml`, `tests/test_config_preflight.py` | Update README/AGENTS when user-facing fields change. |
-| Manifest scanning, parser, diagnostics, reports | `vfipipeline/data/manifest.py` | `vfipipeline/data/splits.py`, `vfipipeline/engine/artifacts.py`, `tests/test_manifest_sampler.py` | Preserve report-oriented diagnostics and source-aware summaries. |
+| Manifest scanning, parser, diagnostics, reports | `vfipipeline/data/manifest.py` | `vfipipeline/data/dataset.py`, `vfipipeline/data/sampler.py`, `vfipipeline/data/splits.py`, `vfipipeline/engine/artifacts.py`, `tests/test_manifest_sampler.py` | Preserve v1/v2 compatibility, lazy compact clips, report-oriented diagnostics, and source-aware summaries. |
 | Dataset sample contract or collate output | `vfipipeline/data/dataset.py` | `vfipipeline/data/transforms.py`, `vfipipeline/engine/preflight.py`, model forward configs | Add preflight/model-forward tests for new batch fields. |
 | Augmentation, overlay, focus crop, flow transforms | `vfipipeline/data/transforms.py` | `tests/test_augmentations.py`, `tests/test_flow_transforms.py`, config validation | Verify frames, masks, flow vectors, metadata stay synchronized. |
 | Source weighting or distributed sampling | `vfipipeline/data/sampler.py` | `vfipipeline/data/dataset.py`, `tests/test_manifest_sampler.py`, CPU DDP tests | Check rank sharding, source share, `set_epoch`, resume continuation. |
@@ -145,10 +147,10 @@ Evaluation has the same entry safety checks, then builds deterministic val/test 
 - `configs/examples/sliding_window.yaml`: five-frame sliding-window example.
 
 ### Data
-- `vfipipeline/data/manifest.py`: manifest dataclasses, filename parser, directory scanning, diagnostics, report export, stable IDs, source-overlap detection.
-- `vfipipeline/data/dataset.py`: manifest-backed dataset, synthetic dataset, image loading, placeholder load-error policy, batch collation.
+- `vfipipeline/data/manifest.py`: v1/v2 manifest dataclasses, filename parser, directory scanning, compact path compression, image probe modes, diagnostics, report export, stable IDs, source-overlap detection.
+- `vfipipeline/data/dataset.py`: manifest-backed dataset, lazy compact-video clip resolution, synthetic dataset, image loading, placeholder load-error policy, batch collation.
 - `vfipipeline/data/transforms.py`: resize/crop/flip/color/affine/temporal reverse/overlay/focus-crop transforms and typed mask/flow synchronization.
-- `vfipipeline/data/sampler.py`: deterministic synthetic sampler, hierarchical distributed train sampler, full-coverage eval sampler.
+- `vfipipeline/data/sampler.py`: deterministic synthetic sampler, compact-aware hierarchical distributed train sampler, full-coverage eval sampler.
 - `vfipipeline/data/splits.py`: video-level train/val/test overlap diagnostics and policy enforcement.
 
 ### Model
@@ -198,6 +200,9 @@ Evaluation has the same entry safety checks, then builds deterministic val/test 
 ## Working Rules
 - Do not use `print` in training/runtime code; use logging utilities.
 - Do not rescan large datasets during training startup; build manifests first.
+- Preserve Compact Manifest v2 behavior: source/video-level storage, stable sample IDs generated from source/video/frame IDs, optional path-template compression, explicit fallback paths for irregular names, and lazy clip resolution in dataset/sampler/split checks. v1 explicit `clips` manifests must remain readable for compatibility and tiny fixtures.
+- Preserve manifest scan option semantics: `format` is `clips` or `compact`; `scan.image_probe=all` probes every candidate image, `first_per_video` probes one image per parsed video and records the reduced diagnostic scope, and `none` skips image probing with limited resolution/corrupt-image diagnostics. `scan.workers` is an offline manifest-build setting, not a dataloader worker setting.
+- Keep directory semantics clear in docs and tests: `samples/` is committed quickstart/test fixture data; root `/manifests/` is local/production output and ignored by git; `configs/*manifest*.yaml` files are builder configs, not manifest outputs.
 - Preserve train/eval CLI path safety: config/override/source/checkpoint entry errors should exit with concise stderr instead of Python tracebacks; configured source manifest files must exist, be loadable, and contain the configured source name; train and standalone eval split-overlap errors must fail before run artifacts when `data.split_overlap_policy=error`; requested checkpoint/resume files must exist, load successfully through the lightweight meta-device precheck, contain a `model` state, and for full resume pass saved-config diff validation before creating run artifacts. `trainer.weights_only=true` intentionally skips config diff validation.
 - Keep manifest diagnostics report-oriented: preserve source validation, empty-directory warnings, filtered-clip examples, file-level parse/duplicate/corrupt examples, high filtered-ratio warnings, and source-level triage fields when changing manifest code. Run artifact `manifest_summary.json` must keep `clip_count` and `overlap_count` scoped to the configured source while retaining full-manifest context fields such as `manifest_clip_count` and `manifest_overlap_count`.
 - Preserve manifest filename parser semantics: the default parser reads the trailing numeric field, global manifest parser config may be overridden by `sources[*].parser`, regex parsers must use named groups, and invalid parser config must fail before scanning or writing output.

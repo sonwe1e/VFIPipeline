@@ -1,10 +1,110 @@
 {
   "version": 1,
+  "format": "clips",
   "clip_offsets": [
     0,
     1,
     2
   ],
+  "stats": [
+    {
+      "source": "tiny_train",
+      "glob_pattern": "samples/tiny_vfi/train/GameTinyTrain/*",
+      "matched_dirs": 1,
+      "image_count": 5,
+      "parse_failures": 0,
+      "duplicate_frames": 0,
+      "missing_frames": 0,
+      "corrupt_images": 0,
+      "resolution_changes": 0,
+      "valid_clips": 3,
+      "filtered_clips": {},
+      "filtered_clip_records": [],
+      "directory_reports": [
+        {
+          "path": "samples\\tiny_vfi\\train\\GameTinyTrain\\scene_a",
+          "image_count": 5,
+          "parse_failures": 0,
+          "duplicate_frames": 0,
+          "corrupt_images": 0,
+          "parse_failure_examples": [],
+          "duplicate_frame_examples": [],
+          "corrupt_image_examples": [],
+          "image_probe": "all",
+          "scan_workers": 0
+        }
+      ],
+      "manifest_format": "clips",
+      "image_probe": "all",
+      "scan_workers": 0,
+      "path_compression": "auto"
+    },
+    {
+      "source": "tiny_val",
+      "glob_pattern": "samples/tiny_vfi/val/GameTinyVal/*",
+      "matched_dirs": 1,
+      "image_count": 5,
+      "parse_failures": 0,
+      "duplicate_frames": 0,
+      "missing_frames": 0,
+      "corrupt_images": 0,
+      "resolution_changes": 0,
+      "valid_clips": 3,
+      "filtered_clips": {},
+      "filtered_clip_records": [],
+      "directory_reports": [
+        {
+          "path": "samples\\tiny_vfi\\val\\GameTinyVal\\scene_a",
+          "image_count": 5,
+          "parse_failures": 0,
+          "duplicate_frames": 0,
+          "corrupt_images": 0,
+          "parse_failure_examples": [],
+          "duplicate_frame_examples": [],
+          "corrupt_image_examples": [],
+          "image_probe": "all",
+          "scan_workers": 0
+        }
+      ],
+      "manifest_format": "clips",
+      "image_probe": "all",
+      "scan_workers": 0,
+      "path_compression": "auto"
+    },
+    {
+      "source": "tiny_test",
+      "glob_pattern": "samples/tiny_vfi/test/GameTinyTest/*",
+      "matched_dirs": 1,
+      "image_count": 5,
+      "parse_failures": 0,
+      "duplicate_frames": 0,
+      "missing_frames": 0,
+      "corrupt_images": 0,
+      "resolution_changes": 0,
+      "valid_clips": 3,
+      "filtered_clips": {},
+      "filtered_clip_records": [],
+      "directory_reports": [
+        {
+          "path": "samples\\tiny_vfi\\test\\GameTinyTest\\scene_a",
+          "image_count": 5,
+          "parse_failures": 0,
+          "duplicate_frames": 0,
+          "corrupt_images": 0,
+          "parse_failure_examples": [],
+          "duplicate_frame_examples": [],
+          "corrupt_image_examples": [],
+          "image_probe": "all",
+          "scan_workers": 0
+        }
+      ],
+      "manifest_format": "clips",
+      "image_probe": "all",
+      "scan_workers": 0,
+      "path_compression": "auto"
+    }
+  ],
+  "overlap_warnings": [],
   "clips": [
     {
       "sample_id": "c5a40f85ab2c8932",
@@ -177,86 +277,5 @@
       "width": 64,
       "height": 64
     }
-  ],
-  "stats": [
-    {
-      "source": "tiny_train",
-      "glob_pattern": "samples/tiny_vfi/train/GameTinyTrain/*",
-      "matched_dirs": 1,
-      "image_count": 5,
-      "parse_failures": 0,
-      "duplicate_frames": 0,
-      "missing_frames": 0,
-      "corrupt_images": 0,
-      "resolution_changes": 0,
-      "valid_clips": 3,
-      "filtered_clips": {},
-      "filtered_clip_records": [],
-      "directory_reports": [
-        {
-          "path": "samples\\tiny_vfi\\train\\GameTinyTrain\\scene_a",
-          "image_count": 5,
-          "parse_failures": 0,
-          "duplicate_frames": 0,
-          "corrupt_images": 0,
-          "parse_failure_examples": [],
-          "duplicate_frame_examples": [],
-          "corrupt_image_examples": []
-        }
-      ]
-    },
-    {
-      "source": "tiny_val",
-      "glob_pattern": "samples/tiny_vfi/val/GameTinyVal/*",
-      "matched_dirs": 1,
-      "image_count": 5,
-      "parse_failures": 0,
-      "duplicate_frames": 0,
-      "missing_frames": 0,
-      "corrupt_images": 0,
-      "resolution_changes": 0,
-      "valid_clips": 3,
-      "filtered_clips": {},
-      "filtered_clip_records": [],
-      "directory_reports": [
-        {
-          "path": "samples\\tiny_vfi\\val\\GameTinyVal\\scene_a",
-          "image_count": 5,
-          "parse_failures": 0,
-          "duplicate_frames": 0,
-          "corrupt_images": 0,
-          "parse_failure_examples": [],
-          "duplicate_frame_examples": [],
-          "corrupt_image_examples": []
-        }
-      ]
-    },
-    {
-      "source": "tiny_test",
-      "glob_pattern": "samples/tiny_vfi/test/GameTinyTest/*",
-      "matched_dirs": 1,
-      "image_count": 5,
-      "parse_failures": 0,
-      "duplicate_frames": 0,
-      "missing_frames": 0,
-      "corrupt_images": 0,
-      "resolution_changes": 0,
-      "valid_clips": 3,
-      "filtered_clips": {},
-      "filtered_clip_records": [],
-      "directory_reports": [
-        {
-          "path": "samples\\tiny_vfi\\test\\GameTinyTest\\scene_a",
-          "image_count": 5,
-          "parse_failures": 0,
-          "duplicate_frames": 0,
-          "corrupt_images": 0,
-          "parse_failure_examples": [],
-          "duplicate_frame_examples": [],
-          "corrupt_image_examples": []
-        }
-      ]
-    }
-  ],
-  "overlap_warnings": []
+  ]
 }
